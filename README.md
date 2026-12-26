@@ -62,7 +62,7 @@ The readings are a lot better, but not perfect. Stylized fonts trip the OCR, sma
 
 ## Performance
 
-It runs on the CPU, so the GPU is left to your game. On my i5-12400F it uses up to 20% CPU or so while text keeps changing and a lot less when it doesn't, and the game I tested stayed at 60 FPS. Expect about 2 GB of RAM.
+It runs on the CPU, so the GPU is left to your game. On my i5-12400F it uses up to 20% CPU or so while text keeps changing and a lot less when it doesn't, and the game I tested stayed at 60 FPS. Expect about 1.5 GB of RAM.
 
 ## Credits
 
