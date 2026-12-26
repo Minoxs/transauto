@@ -3,7 +3,8 @@ import time
 import unicodedata
 from threading import Lock
 
-SIZE_LIMIT = 100 * 1024 * 1024
+SIZE_LIMIT = 500 * 1024 * 1024
+DROPPED_AT_ONCE = 1000
 DAY = 24 * 60 * 60
 # Pairs the OCR mixes up from one reading of a text to the next
 LOOKALIKES = str.maketrans(
@@ -55,7 +56,8 @@ class Cache:
             if self._size() > self.size_limit:
                 self.database.execute(
                     "DELETE FROM translation WHERE (model, text) IN (SELECT model, text FROM translation "
-                    "ORDER BY seen LIMIT (SELECT count(*) / 10 + 1 FROM translation))"
+                    "ORDER BY seen LIMIT ?)",
+                    (DROPPED_AT_ONCE,),
                 )
 
     def _size(self):
