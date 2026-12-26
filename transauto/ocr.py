@@ -2,12 +2,16 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
+import cv2
+import numpy as np
 from rapidfuzz.distance import Levenshtein
 
 from .words import JAPANESE
 
 THREADS = 4
 LOWEST_SCORE = 0.6
+DRIFT = 4
+CHANGED_PIXELS = 0.015
 HIRAGANA = re.compile(r"[\u3041-\u3096ー]+")
 LINE_START = "「『※・"
 # A long vowel mark needs a kana before it, so a lone one is the kanji for one
@@ -86,6 +90,32 @@ class Block:
                 return offset + int((x - box.left) / box.width * len(line.text))
             offset += len(line.text)
         return None
+
+
+@dataclass
+class Memory:
+    box: Box
+    crop: np.ndarray
+    line: Line | None
+
+    def shows(self, box, crop):
+        """Whether the same picture, give or take a moving background, is still in the same place"""
+        drift = max(
+            abs(self.box.left - box.left),
+            abs(self.box.top - box.top),
+            abs(self.box.right - box.right),
+            abs(self.box.bottom - box.bottom),
+        )
+        if drift > DRIFT:
+            return False
+        top, left = max(self.box.top, box.top), max(self.box.left, box.left)
+        bottom, right = min(self.box.bottom, box.bottom), min(self.box.right, box.right)
+        old = self.crop[top - self.box.top : bottom - self.box.top, left - self.box.left : right - self.box.left]
+        new = crop[top - box.top : bottom - box.top, left - box.left : right - box.left]
+        changed = cv2.absdiff(old, new).max(axis=2) > 40
+        # One changed character is lost in the average of a long line
+        slices = np.array_split(changed, max(changed.shape[1] * 2 // changed.shape[0], 1), axis=1)
+        return max(part.mean() for part in slices) < CHANGED_PIXELS
 
 
 def same_line(box, other):
@@ -179,27 +209,39 @@ class Ocr:
         self.recognizer = TextRecognition(model_name="PP-OCRv6_small_rec", **engine)
         self.checker = MeikiOCR()
 
-    def read(self, image):
+    def read(self, image, memory):
+        """Reads an image, reusing from memory the text that has not changed since the last call"""
+        remembered = []
         candidates = []
         for box in merge(self._detect(image)):
             crop = image[box.top : box.bottom, box.left : box.right]
+            known = next((item for item in memory if item.shows(box, crop)), None)
+            if known:
+                remembered.append(known)
+                continue
             text = self.checker.run_recognition([crop])[0]["text"]
             # The checker is far faster, so it spares the recognizer from text in other languages
             if JAPANESE.search(text):
                 candidates.append((box, crop, text))
-        if not candidates:
-            return []
-
-        lines = []
-        crops = [crop for _, crop, _ in candidates]
-        for (box, _, other), result in zip(candidates, self.recognizer.predict(crops, batch_size=8)):
-            text = MISREAD_ONE.sub("一", re.sub(r"\s+", "", result["rec_text"]))
-            if result["rec_score"] < LOWEST_SCORE or not JAPANESE.search(text):
                 continue
-            line = Line(box, text, disagreements(text, other))
-            if not is_artwork(line):
-                lines.append(line)
+            remembered.append(Memory(box, crop.copy(), None))
+
+        crops = [crop for _, crop, _ in candidates]
+        results = self.recognizer.predict(crops, batch_size=8) if crops else []
+        for (box, crop, other), result in zip(candidates, results):
+            remembered.append(Memory(box, crop.copy(), self._line(box, result, other)))
+        memory[:] = remembered
+
+        lines = [item.line for item in remembered if item.line]
         return group([line for line in lines if not is_furigana(line, lines)])
+
+    @staticmethod
+    def _line(box, result, other):
+        text = MISREAD_ONE.sub("一", re.sub(r"\s+", "", result["rec_text"]))
+        if result["rec_score"] < LOWEST_SCORE or not JAPANESE.search(text):
+            return None
+        line = Line(box, text, disagreements(text, other))
+        return None if is_artwork(line) else line
 
     def _detect(self, image):
         height, width = image.shape[:2]

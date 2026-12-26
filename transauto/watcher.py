@@ -67,6 +67,7 @@ class Monitor:
         self.area = area
         self.position = area["left"], area["top"]
         self.due = 0.0
+        self.memory = []
         self.frame = None
         self.entries = []
         self.pending = []
@@ -143,5 +144,5 @@ class Watcher(QThread):
         image = np.ascontiguousarray(np.asarray(screen.grab(monitor.area))[:, :, :3])
         if not monitor.pending and not differs(image, monitor.frame):
             return
-        monitor.update(image, ocr.read(image), analyzer)
+        monitor.update(image, ocr.read(image, monitor.memory), analyzer)
         self.changed.emit(monitor.position, list(monitor.entries))
