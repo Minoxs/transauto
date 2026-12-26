@@ -39,7 +39,7 @@ data
         └── target.spm
 ```
 
-It all runs on the CPU while you play, so go small. The LLMs I use are under 2B parameters. Plain models are a lot faster and lighter, but in my tests they fell apart on longer sentences.
+It all runs on the CPU while you play, so go small. The LLMs I use are under 2B parameters. Plain models are a lot faster and lighter, but how good they are varies wildly.
 
 ## Usage
 
