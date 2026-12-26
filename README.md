@@ -17,13 +17,14 @@ python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-The OCR models and the dictionary download themselves on the first run. The translator is a separate download, about 400 MB. Skip it and you still get the kana, romaji and definitions.
+The OCR models and the dictionary download themselves on the first run. The translator is a separate download, about 400 MB for the fast model and another 1.1 GB for the better one. You only need one of them. Skip both and you still get the kana, romaji and definitions.
 
 ```powershell
 mkdir data\llama, data\models
 curl.exe -L -o data\llama.zip https://github.com/ggml-org/llama.cpp/releases/download/b13718/llama-b13718-bin-win-cpu-x64.zip
 Expand-Archive data\llama.zip data\llama
 curl.exe -L -o data\models\LFM2.gguf https://huggingface.co/LiquidAI/LFM2-350M-ENJP-MT-GGUF/resolve/main/LFM2-350M-ENJP-MT-Q8_0.gguf
+curl.exe -L -o data\models\Hy-MT2-1.8B-Q4_K_M.gguf https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-Q4_K_M.gguf
 ```
 
 ## Usage
@@ -34,7 +35,7 @@ Run games in borderless windowed. An overlay can't draw over exclusive fullscree
 .venv\Scripts\python.exe -m transauto
 ```
 
-Labels show up about a second after the text does. The overlay is click-through, so just keep playing. Point at a Japanese word to get its dictionary form and definitions.
+Labels show up a second or two after the text does. The overlay is click-through, so just keep playing. Point at a Japanese word to get its dictionary form and definitions.
 
 | Color  | Meaning                                                          |
 |--------|------------------------------------------------------------------|
@@ -43,13 +44,23 @@ Labels show up about a second after the text does. The overlay is click-through,
 | Green  | English translation.                                             |
 | Orange | The two OCR engines read it differently, so it's probably wrong. |
 
-Everything else is in the tray icon: hide the overlay, pick a single monitor, quit.
+Everything else is in the tray icon: hide the overlay, pick a single monitor, change the translation, quit. **Faster** is LFM2 and **More accurate** is Hy-MT2. Any other `.gguf` you drop in `data\models` shows up there too, but I've only tried those two.
 
 **The overlay doesn't show up in screenshots or recordings.** It hides itself from screen capture, otherwise it would end up reading its own labels.
 
+## Executable
+
+If you don't want to start it from a terminal, this builds `dist\transauto\transauto.exe`. It's around 600 MB, most of it dictionaries and OpenCV.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1
+```
+
+It reads its own `data` folder, the one next to the exe, so put `llama` and `models` in there. Building again leaves that folder alone.
+
 ## Accuracy
 
-**Please don't learn from the green text.** The translation model is tiny and confidently wrong all the time, it told me `手札確認` (check hand) means "I got my hand". It's there to give you the gist.
+**Please don't learn from the green text.** The translation models are tiny and confidently wrong all the time. For `手札確認` (check hand), one told me "I got my hand" and the other "Checking the notebook". It's there to give you the gist.
 
 The readings are a lot better, but not perfect. Stylized fonts trip the OCR, small kana get read as full-size ones, and the definitions are the likeliest dictionary entry, not the one that fits the sentence. Vertical text is untested.
 
@@ -62,7 +73,7 @@ The readings are a lot better, but not perfect. Stylized fonts trip the OCR, sma
 
 ## Performance
 
-It runs on the CPU, so the GPU is left to your game. On my i5-12400F it uses up to 20% CPU or so while text keeps changing and a lot less when it doesn't, and the game I tested stayed at 60 FPS. Expect about 1.5 GB of RAM.
+It runs on the CPU, so the GPU is left to your game. On my i5-12400F it uses up to 20% CPU or so while text keeps changing and a lot less when it doesn't, and the game I tested stayed at 60 FPS. Expect about 1.5 GB of RAM, or 2.5 GB with the better translation model.
 
 ## Credits
 
@@ -71,7 +82,7 @@ The hard parts are other people's work:
 - [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) and [meikiocr](https://pypi.org/project/meikiocr/) read the text.
 - [SudachiPy](https://github.com/WorksApplications/SudachiPy) splits it into words.
 - [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project) has the definitions, through [jmdict-simplified](https://github.com/scriptin/jmdict-simplified). It belongs to the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/) and is used under [their license](https://www.edrdg.org/edrdg/licence.html).
-- [LFM2-350M-ENJP-MT](https://huggingface.co/LiquidAI/LFM2-350M-ENJP-MT) translates, running on [llama.cpp](https://github.com/ggml-org/llama.cpp).
+- [LFM2-350M-ENJP-MT](https://huggingface.co/LiquidAI/LFM2-350M-ENJP-MT) and [Hy-MT2](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF) translate, running on [llama.cpp](https://github.com/ggml-org/llama.cpp).
 
 ## AI disclosure
 
