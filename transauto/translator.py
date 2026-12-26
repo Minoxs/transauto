@@ -51,6 +51,10 @@ class Translator(QThread):
             self.condition.notify()
 
     def run(self):
+        missing = [path for path in (SERVER, MODEL) if not path.exists()]
+        if missing:
+            logging.warning("Translation is off, missing %s", " and ".join(map(str, missing)))
+            return
         port = free_port()
         command = [SERVER, "-m", MODEL, "--host", "127.0.0.1", "--port", str(port)]
         command += ["-t", str(THREADS), "-c", "2048", "-np", "1", "-ngl", "0", "--jinja"]
