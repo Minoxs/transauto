@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
+import onnxruntime
 from rapidfuzz.distance import Levenshtein
 
 from .words import JAPANESE
@@ -199,11 +200,20 @@ def disagreements(text, other):
     return uncertain
 
 
+class PatientOptions(onnxruntime.SessionOptions):
+    def __init__(self):
+        super().__init__()
+        # Threads otherwise burn a third of the CPU time busy-waiting for the next job
+        self.add_session_config_entry("session.intra_op.allow_spinning", "0")
+
+
 class Ocr:
     def __init__(self):
         from meikiocr import MeikiOCR
         from paddleocr import TextDetection, TextRecognition
 
+        # Both OCR libraries create their own sessions and take no such setting
+        onnxruntime.SessionOptions = PatientOptions
         engine = {"engine": "onnxruntime", "engine_config": {"intra_op_num_threads": THREADS}}
         self.detector = TextDetection(model_name="PP-OCRv6_small_det", **engine)
         self.recognizer = TextRecognition(model_name="PP-OCRv6_small_rec", **engine)
