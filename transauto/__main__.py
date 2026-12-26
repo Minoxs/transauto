@@ -1,26 +1,47 @@
 import logging
 import sys
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QActionGroup, QIcon
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QSystemTrayIcon
 
 from . import settings
 from .build_dictionary import DATABASE, build
 from .overlay import Overlay
 from .paths import DATA, FROZEN, PACKAGE
-from .translator import Translator, model_choices
+from .translator import CLAUDE_KIND, Translator, model_kinds, takes_context
 from .watcher import Watcher
 
 ICON = PACKAGE / "icon.ico"
 
 
-def add_choices(menu, choices, current, choose):
-    group = QActionGroup(menu)
+def add_choices(menu, group, choices, current, choose):
     for value, name in choices.items():
         action = group.addAction(menu.addAction(name))
         action.setCheckable(True)
         action.setChecked(value == current)
         action.triggered.connect(lambda checked, value=value: choose(value))
+
+
+def add_model_menu(menu, kinds, current, choose):
+    group = QActionGroup(menu)
+    add_choices(menu, group, {None: "Off"}, current, choose)
+    for kind, models in kinds.items():
+        if not models:
+            continue
+        menu.addSeparator()
+        menu.addAction(kind).setEnabled(False)
+        add_choices(menu, group, models, current, choose)
+
+
+def ask_context(context):
+    dialog = QInputDialog()
+    dialog.setWindowFlag(Qt.WindowStaysOnTopHint)
+    dialog.setWindowTitle("Transauto")
+    dialog.setLabelText("Context")
+    dialog.setOption(QInputDialog.UsePlainTextEditForTextInput)
+    dialog.setTextValue(context)
+    return dialog.textValue().strip() if dialog.exec() else context
 
 
 def monitor_choices(screens):
@@ -42,10 +63,13 @@ def main():
 
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
+    app.setWindowIcon(QIcon(str(ICON)))
     screens = {(screen.geometry().x(), screen.geometry().y()): screen for screen in app.screens()}
     saved = settings.load()
-    models = model_choices()
-    translator = Translator(saved.get("model", next(iter(models), None)))
+    kinds = model_kinds()
+    # Claude has to be chosen, so only a local model can be the default
+    default = next((model for kind, models in kinds.items() for model in models if kind != CLAUDE_KIND), None)
+    translator = Translator(saved.get("model", default), saved.get("fallback"), saved.get("context", ""))
     overlays = {}
     for position, screen in screens.items():
         overlays[position] = Overlay(screen, translator.get)
@@ -66,9 +90,12 @@ def main():
         watcher.only = position
         settings.save("monitor", position)
 
-    def choose_model(model):
-        translator.use(model)
-        settings.save("model", model)
+    def configure(**changes):
+        chosen = {"model": translator.model, "fallback": translator.fallback, "context": translator.context, **changes}
+        translator.use(**chosen)
+        for name, value in chosen.items():
+            settings.save(name, value)
+        context_action.setEnabled(takes_context(translator.model) or takes_context(translator.fallback))
         for position, overlay in overlays.items():
             request_translation(position)
             overlay.refresh()
@@ -82,9 +109,13 @@ def main():
     visible.setChecked(True)
     visible.toggled.connect(lambda shown: [overlay.setVisible(shown) for overlay in overlays.values()])
     menu.addSeparator()
-    add_choices(menu, monitor_choices(screens), watcher.only, choose_monitor)
+    add_choices(menu, QActionGroup(menu), monitor_choices(screens), watcher.only, choose_monitor)
     menu.addSeparator()
-    add_choices(menu.addMenu("Translation"), {None: "Off", **models}, translator.model, choose_model)
+    add_model_menu(menu.addMenu("Translation"), kinds, translator.model, lambda model: configure(model=model))
+    add_model_menu(menu.addMenu("Fallback"), kinds, translator.fallback, lambda model: configure(fallback=model))
+    context_action = menu.addAction("Context...")
+    context_action.setEnabled(takes_context(translator.model) or takes_context(translator.fallback))
+    context_action.triggered.connect(lambda: configure(context=ask_context(translator.context)))
     menu.addSeparator()
     menu.addAction("Quit").triggered.connect(app.quit)
     tray = QSystemTrayIcon(QIcon(str(ICON)))

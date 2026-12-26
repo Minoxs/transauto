@@ -12,19 +12,29 @@ SERVER = DATA / "llama" / "llama-server.exe"
 THREADS = 4
 START_TIMEOUT = 120
 LONGEST_ANSWER = 160
+CONTEXT = "Use this context to translate, but do not translate the context itself:\n{}\n\n"
 PROMPT = (
     "Translate the following text into English. "
     "Note that you should only output the translated result without any additional explanation:\n\n"
 )
 
 
-def is_model(path):
-    return path.suffix == ".gguf" or (path / "model.bin").exists()
+def is_language_model(path):
+    return path.suffix == ".gguf"
 
 
-def open_engine(path, cancelled):
-    if path.suffix == ".gguf":
-        return LanguageModel(path, cancelled)
+def is_translation_model(path):
+    return (path / "model.bin").exists()
+
+
+def takes_context(path):
+    # LFM2 only follows the one instruction it was trained with
+    return is_language_model(path) and path.exists() and architecture(path) != "lfm2"
+
+
+def open_engine(path, context, cancelled):
+    if is_language_model(path):
+        return LanguageModel(path, context, cancelled)
     return TranslationModel(path)
 
 
@@ -46,7 +56,8 @@ def free_port():
 class LanguageModel:
     """An LLM in a GGUF file, run by llama.cpp"""
 
-    def __init__(self, path, cancelled):
+    def __init__(self, path, context, cancelled):
+        self.context = CONTEXT.format(context) if context else ""
         self.architecture = architecture(path)
         port = free_port()
         command = [SERVER, "-m", path, "--host", "127.0.0.1", "--port", str(port)]
@@ -68,7 +79,10 @@ class LanguageModel:
     def close(self):
         self.process.kill()
 
-    def translate(self, text):
+    def translate(self, texts):
+        return [self._translate(text) for text in texts]
+
+    def _translate(self, text):
         body = {"messages": self._conversation(text), "temperature": 0, "max_tokens": LONGEST_ANSWER}
         request = urllib.request.Request(
             f"{self.address}/v1/chat/completions",
@@ -85,7 +99,7 @@ class LanguageModel:
     def _conversation(self, text):
         if self.architecture == "lfm2":
             return [{"role": "system", "content": "Translate to English."}, {"role": "user", "content": text}]
-        return [{"role": "user", "content": PROMPT + text}]
+        return [{"role": "user", "content": self.context + PROMPT + text}]
 
     def _wait_until_loaded(self, cancelled):
         deadline = time.monotonic() + START_TIMEOUT
@@ -118,7 +132,10 @@ class TranslationModel:
     def close(self):
         self.model.unload_model()
 
-    def translate(self, text):
+    def translate(self, texts):
+        return [self._translate(text) for text in texts]
+
+    def _translate(self, text):
         tokens = self.source.encode(text, out_type=str) + self.ending
         result = self.model.translate_batch([tokens], beam_size=5, max_decoding_length=LONGEST_ANSWER)
         return self.target.decode(result[0].hypotheses[0])
