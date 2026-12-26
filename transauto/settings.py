@@ -4,12 +4,11 @@ from pathlib import Path
 SETTINGS = Path(__file__).parent.parent / "data" / "settings.json"
 
 
-def load_monitor():
+def load():
     if not SETTINGS.exists():
-        return None
-    position = json.loads(SETTINGS.read_text(encoding="utf-8")).get("monitor")
-    return tuple(position) if position else None
+        return {}
+    return json.loads(SETTINGS.read_text(encoding="utf-8"))
 
 
-def save_monitor(position):
-    SETTINGS.write_text(json.dumps({"monitor": position}), encoding="utf-8")
+def save(name, value):
+    SETTINGS.write_text(json.dumps({**load(), name: value}), encoding="utf-8")

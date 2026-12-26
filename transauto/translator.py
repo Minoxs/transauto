@@ -13,10 +13,14 @@ from .job import tie_to_this_process
 
 DATA = Path(__file__).parent.parent / "data"
 SERVER = DATA / "llama" / "llama-server.exe"
-MODEL = DATA / "models" / "LFM2.gguf"
+MODELS = DATA / "models"
+DEFAULT_MODEL = "LFM2.gguf"
 THREADS = 4
 START_TIMEOUT = 120
-PROMPT = "Translate to English."
+PROMPT = (
+    "Translate the following text into English. "
+    "Note that you should only output the translated result without any additional explanation:\n\n"
+)
 
 
 def free_port():
@@ -25,11 +29,18 @@ def free_port():
         return probe.getsockname()[1]
 
 
+def conversation(model, text):
+    if model.lower().startswith("lfm2"):
+        return [{"role": "system", "content": "Translate to English."}, {"role": "user", "content": text}]
+    return [{"role": "user", "content": PROMPT + text}]
+
+
 class Translator(QThread):
     translated = Signal()
 
-    def __init__(self):
+    def __init__(self, model):
         super().__init__()
+        self.model = model
         self.finished_texts = {}
         self.wanted = []
         self.stopping = False
@@ -37,6 +48,13 @@ class Translator(QThread):
 
     def get(self, text):
         return self.finished_texts.get(text, "")
+
+    def use(self, model):
+        with self.condition:
+            self.model = model
+            self.finished_texts = {}
+            self.wanted = []
+            self.condition.notify()
 
     def request(self, source, texts):
         with self.condition:
@@ -51,13 +69,21 @@ class Translator(QThread):
             self.condition.notify()
 
     def run(self):
-        missing = [path for path in (SERVER, MODEL) if not path.exists()]
+        while not self.stopping:
+            model = self.model
+            if model:
+                self._run_model(model)
+            with self.condition:
+                self.condition.wait_for(lambda: self.stopping or self.model != model)
+
+    def _run_model(self, model):
+        missing = [path for path in (SERVER, MODELS / model) if not path.exists()]
         if missing:
             logging.warning("Translation is off, missing %s", " and ".join(map(str, missing)))
             return
         port = free_port()
-        command = [SERVER, "-m", MODEL, "--host", "127.0.0.1", "--port", str(port)]
-        command += ["-t", str(THREADS), "-c", "2048", "-np", "1", "-ngl", "0", "--jinja"]
+        command = [SERVER, "-m", MODELS / model, "--host", "127.0.0.1", "--port", str(port)]
+        command += ["-t", str(THREADS), "-c", "2048", "-np", "1", "-ngl", "0", "--jinja", "--load-mode", "none"]
         process = subprocess.Popen(
             command,
             stdout=subprocess.DEVNULL,
@@ -67,14 +93,16 @@ class Translator(QThread):
         self.job = tie_to_this_process(process)
         self.address = f"http://127.0.0.1:{port}"
         try:
-            if self._wait_until_loaded(process):
-                self._serve()
+            if self._wait_until_loaded(process, model):
+                self._serve(model)
         finally:
             process.kill()
 
-    def _wait_until_loaded(self, process):
+    def _wait_until_loaded(self, process, model):
         deadline = time.monotonic() + START_TIMEOUT
-        while time.monotonic() < deadline and not self.stopping:
+        while time.monotonic() < deadline:
+            if self.stopping or self.model != model:
+                return False
             if process.poll() is not None:
                 break
             try:
@@ -82,29 +110,29 @@ class Translator(QThread):
                 return True
             except OSError:
                 time.sleep(0.3)
-        if not self.stopping:
-            logging.error("The translator did not start")
+        logging.error("The translator did not start")
         return False
 
-    def _serve(self):
+    def _serve(self, model):
         while True:
             with self.condition:
-                self.condition.wait_for(lambda: self.wanted or self.stopping)
-                if self.stopping:
+                self.condition.wait_for(lambda: self.wanted or self.stopping or self.model != model)
+                if self.stopping or self.model != model:
                     return
                 _, text = self.wanted.pop(0)
-            if text in self.finished_texts:
+                finished = self.finished_texts
+            if text in finished:
                 continue
             try:
-                self.finished_texts[text] = self._translate(text)
+                finished[text] = self._translate(model, text)
             except Exception:
                 logging.exception("Translation failed")
                 continue
             self.translated.emit()
 
-    def _translate(self, text):
+    def _translate(self, model, text):
         body = {
-            "messages": [{"role": "system", "content": PROMPT}, {"role": "user", "content": text}],
+            "messages": conversation(model, text),
             "temperature": 0,
             "max_tokens": 160,
         }

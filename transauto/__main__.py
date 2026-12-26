@@ -5,30 +5,30 @@ from pathlib import Path
 from PySide6.QtGui import QActionGroup, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
+from . import settings
 from .build_dictionary import DATABASE, build
 from .overlay import Overlay
-from .settings import load_monitor, save_monitor
-from .translator import Translator
+from .translator import DEFAULT_MODEL, MODELS, Translator
 from .watcher import Watcher
 
 ICON = Path(__file__).parent / "icon.ico"
 
 
-def add_monitor_choices(menu, screens, watcher):
-    def choose(position):
-        watcher.only = position
-        save_monitor(position)
-
+def add_choices(menu, choices, current, choose):
     group = QActionGroup(menu)
+    for value, name in choices.items():
+        action = group.addAction(menu.addAction(name))
+        action.setCheckable(True)
+        action.setChecked(value == current)
+        action.triggered.connect(lambda checked, value=value: choose(value))
+
+
+def monitor_choices(screens):
     choices = {None: "All monitors"}
     for number, (position, screen) in enumerate(screens.items(), 1):
         size = screen.size() * screen.devicePixelRatio()
         choices[position] = f"Monitor {number} ({size.width()}x{size.height()})"
-    for position, name in choices.items():
-        action = group.addAction(menu.addAction(name))
-        action.setCheckable(True)
-        action.setChecked(position == watcher.only)
-        action.triggered.connect(lambda checked, position=position: choose(position))
+    return choices
 
 
 def main():
@@ -39,19 +39,34 @@ def main():
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     screens = {(screen.geometry().x(), screen.geometry().y()): screen for screen in app.screens()}
-    translator = Translator()
+    saved = settings.load()
+    translator = Translator(saved.get("model", DEFAULT_MODEL))
     overlays = {}
     for position, screen in screens.items():
         overlays[position] = Overlay(screen, translator.get)
         overlays[position].show()
 
-    chosen = load_monitor()
+    monitor = tuple(saved.get("monitor") or ())
     # The saved monitor may have been unplugged since
-    watcher = Watcher(chosen if chosen in screens else None)
+    watcher = Watcher(monitor if monitor in screens else None)
+
+    def request_translation(position):
+        translator.request(position, [entry.block.text for entry in overlays[position].entries])
 
     def show(position, entries):
         overlays[position].show_entries(entries)
-        translator.request(position, [entry.block.text for entry in overlays[position].entries])
+        request_translation(position)
+
+    def choose_monitor(position):
+        watcher.only = position
+        settings.save("monitor", position)
+
+    def choose_model(model):
+        translator.use(model)
+        settings.save("model", model)
+        for position, overlay in overlays.items():
+            request_translation(position)
+            overlay.refresh()
 
     watcher.changed.connect(show)
     translator.translated.connect(lambda: [overlay.refresh() for overlay in overlays.values()])
@@ -62,7 +77,10 @@ def main():
     visible.setChecked(True)
     visible.toggled.connect(lambda shown: [overlay.setVisible(shown) for overlay in overlays.values()])
     menu.addSeparator()
-    add_monitor_choices(menu, screens, watcher)
+    add_choices(menu, monitor_choices(screens), watcher.only, choose_monitor)
+    menu.addSeparator()
+    models = {path.name: path.stem for path in sorted(MODELS.glob("*.gguf"))}
+    add_choices(menu.addMenu("Translation"), {None: "Off", **models}, translator.model, choose_model)
     menu.addSeparator()
     menu.addAction("Quit").triggered.connect(app.quit)
     tray = QSystemTrayIcon(QIcon(str(ICON)))
