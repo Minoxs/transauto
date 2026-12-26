@@ -8,7 +8,7 @@ from . import settings
 from .build_dictionary import DATABASE, build
 from .overlay import Overlay
 from .paths import DATA, FROZEN, PACKAGE
-from .translator import DEFAULT_MODEL, MODELS, Translator
+from .translator import DEFAULT_MODEL, Translator, model_choices
 from .watcher import Watcher
 
 ICON = PACKAGE / "icon.ico"
@@ -83,8 +83,7 @@ def main():
     menu.addSeparator()
     add_choices(menu, monitor_choices(screens), watcher.only, choose_monitor)
     menu.addSeparator()
-    models = {path.name: path.stem for path in sorted(MODELS.glob("*.gguf"))}
-    add_choices(menu.addMenu("Translation"), {None: "Off", **models}, translator.model, choose_model)
+    add_choices(menu.addMenu("Translation"), model_choices(), translator.model, choose_model)
     menu.addSeparator()
     menu.addAction("Quit").triggered.connect(app.quit)
     tray = QSystemTrayIcon(QIcon(str(ICON)))

@@ -14,6 +14,7 @@ from .paths import DATA
 SERVER = DATA / "llama" / "llama-server.exe"
 MODELS = DATA / "models"
 DEFAULT_MODEL = "LFM2.gguf"
+NAMES = {DEFAULT_MODEL: "Faster", "Hy-MT2-1.8B-Q4_K_M.gguf": "More accurate"}
 THREADS = 4
 START_TIMEOUT = 120
 PROMPT = (
@@ -26,6 +27,12 @@ def free_port():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
+
+
+def model_choices():
+    files = {path.name: path.stem for path in sorted(MODELS.glob("*.gguf"))}
+    known = {file: name for file, name in NAMES.items() if file in files}
+    return {None: "Off", **known, **{file: name for file, name in files.items() if file not in known}}
 
 
 def conversation(model, text):
