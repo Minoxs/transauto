@@ -1,0 +1,80 @@
+# transauto
+
+Reads the Japanese on your screen and puts the kana, romaji and an English translation right next to it.
+
+I'm relearning kana and wanted to play games in Japanese without alt-tabbing to a dictionary every line. It watches the screen, not the game, so it should work on anything that shows text: games, browsers, videos. OCR, dictionary and translation all run on your machine, nothing on your screen gets sent anywhere.
+
+**Windows only**, and it needs Windows 10 2004 or newer.
+
+## Install
+
+Needs Python 3.12.
+
+```powershell
+git clone https://github.com/Minoxs/transauto.git
+cd transauto
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+The OCR models and the dictionary download themselves on the first run. The translator is a separate download, about 400 MB. Skip it and you still get the kana, romaji and definitions.
+
+```powershell
+mkdir data\llama, data\models
+curl.exe -L -o data\llama.zip https://github.com/ggml-org/llama.cpp/releases/download/b13718/llama-b13718-bin-win-cpu-x64.zip
+Expand-Archive data\llama.zip data\llama
+curl.exe -L -o data\models\LFM2.gguf https://huggingface.co/LiquidAI/LFM2-350M-ENJP-MT-GGUF/resolve/main/LFM2-350M-ENJP-MT-Q8_0.gguf
+```
+
+## Usage
+
+Run games in borderless windowed. An overlay can't draw over exclusive fullscreen.
+
+```powershell
+.venv\Scripts\python.exe -m transauto
+```
+
+Labels show up about a second after the text does. The overlay is click-through, so just keep playing. Point at a Japanese word to get its dictionary form and definitions.
+
+| Color  | Meaning                                                          |
+|--------|------------------------------------------------------------------|
+| White  | Kana, when the text has kanji.                                   |
+| Blue   | Romaji.                                                          |
+| Green  | English translation.                                             |
+| Orange | The two OCR engines read it differently, so it's probably wrong. |
+
+Everything else is in the tray icon: hide the overlay, pick a single monitor, quit.
+
+**The overlay doesn't show up in screenshots or recordings.** It hides itself from screen capture, otherwise it would end up reading its own labels.
+
+## Accuracy
+
+**Please don't learn from the green text.** The translation model is tiny and confidently wrong all the time, it told me `手札確認` (check hand) means "I got my hand". It's there to give you the gist.
+
+The readings are a lot better, but not perfect. Stylized fonts trip the OCR, small kana get read as full-size ones, and the definitions are the likeliest dictionary entry, not the one that fits the sentence. Vertical text is untested.
+
+`tests/compare_ocr.py` is what I used to pick the OCR engines. It has its own requirements because one of the engines drags PyTorch in. Put screenshots in `tests/samples`, each with a `.txt` of the same name holding the correct text, and it scores them all.
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r tests\requirements.txt
+.venv\Scripts\python.exe tests\compare_ocr.py
+```
+
+## Performance
+
+It runs on the CPU, so the GPU is left to your game. On my i5-12400F it uses up to 20% CPU or so while text keeps changing and a lot less when it doesn't, and the game I tested stayed at 60 FPS. Expect about 2 GB of RAM.
+
+## Credits
+
+The hard parts are other people's work:
+
+- [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) and [meikiocr](https://pypi.org/project/meikiocr/) read the text.
+- [SudachiPy](https://github.com/WorksApplications/SudachiPy) splits it into words.
+- [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project) has the definitions, through [jmdict-simplified](https://github.com/scriptin/jmdict-simplified). It belongs to the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/) and is used under [their license](https://www.edrdg.org/edrdg/licence.html).
+- [LFM2-350M-ENJP-MT](https://huggingface.co/LiquidAI/LFM2-350M-ENJP-MT) translates, running on [llama.cpp](https://github.com/ggml-org/llama.cpp).
+
+## AI disclosure
+
+This is entirely AI-written, this README included. I said what I wanted, complained until it did that, and tested it by playing. It is a personal tool, not production-ready software, and it sits there reading everything on your screen, so use it at your own risk.
+
+The translations are AI too, and so is the "correct" text the OCR engines were scored against. It's slop all the way down, but it does let me play my game.
