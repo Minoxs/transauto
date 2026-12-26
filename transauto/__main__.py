@@ -66,7 +66,7 @@ def main():
     menu.addSeparator()
     menu.addAction("Quit").triggered.connect(app.quit)
     tray = QSystemTrayIcon(QIcon(str(ICON)))
-    tray.setToolTip("Autolate")
+    tray.setToolTip("Transauto")
     tray.setContextMenu(menu)
     tray.show()
 
