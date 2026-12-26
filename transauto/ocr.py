@@ -205,6 +205,8 @@ class PatientOptions(onnxruntime.SessionOptions):
         super().__init__()
         # Threads otherwise burn a third of the CPU time busy-waiting for the next job
         self.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        # The arena holds on to about 700 MB between reads
+        self.enable_cpu_mem_arena = False
 
 
 class Ocr:
