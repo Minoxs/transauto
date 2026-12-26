@@ -8,6 +8,7 @@ from threading import Condition
 
 from PySide6.QtCore import QThread, Signal
 
+from .cache import Cache
 from .job import tie_to_this_process
 from .paths import DATA
 
@@ -47,26 +48,27 @@ class Translator(QThread):
     def __init__(self, model):
         super().__init__()
         self.model = model
-        self.finished_texts = {}
+        self.cache = Cache(DATA / "translations.db")
         self.wanted = []
         self.stopping = False
         self.condition = Condition()
 
     def get(self, text):
-        return self.finished_texts.get(text, "")
+        return self.model and self.cache.get(self.model, text) or ""
 
     def use(self, model):
         with self.condition:
             self.model = model
-            self.finished_texts = {}
             self.wanted = []
             self.condition.notify()
 
     def request(self, source, texts):
+        model = self.model
+        missing = [text for text in texts if model and self.cache.get(model, text) is None]
         with self.condition:
             # Text that has left a monitor is no longer worth translating
             kept = [item for item in self.wanted if item[0] != source]
-            self.wanted = kept + [(source, text) for text in texts if text not in self.finished_texts]
+            self.wanted = kept + [(source, text) for text in missing]
             self.condition.notify()
 
     def stop(self):
@@ -126,11 +128,10 @@ class Translator(QThread):
                 if self.stopping or self.model != model:
                     return
                 _, text = self.wanted.pop(0)
-                finished = self.finished_texts
-            if text in finished:
+            if self.cache.get(model, text) is not None:
                 continue
             try:
-                finished[text] = self._translate(model, text)
+                self.cache.put(model, text, self._translate(model, text))
             except Exception:
                 logging.exception("Translation failed")
                 continue
