@@ -6,6 +6,8 @@ from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QPainter, QRegio
 from PySide6.QtWidgets import QWidget
 
 WDA_EXCLUDEFROMCAPTURE = 0x11
+HWND_TOPMOST = -1
+SWP_KEEP_PLACE = 0x0001 | 0x0002 | 0x0010
 KANA = QColor("#ffffff")
 ROMAJI = QColor("#8fd0ff")
 ENGLISH = QColor("#c9f2b4")
@@ -20,6 +22,7 @@ WRAPPED = Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 user32.SetWindowDisplayAffinity.argtypes = [wintypes.HWND, wintypes.DWORD]
+user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, *[ctypes.c_int] * 4, wintypes.UINT]
 
 
 class Label:
@@ -134,6 +137,13 @@ class Overlay(QWidget):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.follow_pointer)
         self.timer.start(60)
+        # Windows can push a topmost window behind a game that takes the screen
+        self.raiser = QTimer(self)
+        self.raiser.timeout.connect(self.stay_on_top)
+        self.raiser.start(1000)
+
+    def stay_on_top(self):
+        user32.SetWindowPos(int(self.winId()), HWND_TOPMOST, 0, 0, 0, 0, SWP_KEEP_PLACE)
 
     def show_entries(self, entries):
         self.entries = [entry for entry in entries if any(word.is_japanese for word in entry.words)]
