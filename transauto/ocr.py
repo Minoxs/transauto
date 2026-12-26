@@ -216,7 +216,7 @@ class Ocr:
 
         # Both OCR libraries create their own sessions and take no such setting
         onnxruntime.SessionOptions = PatientOptions
-        engine = {"engine": "onnxruntime", "engine_config": {"intra_op_num_threads": THREADS}}
+        engine = {"device": "cpu", "engine": "onnxruntime", "engine_config": {"intra_op_num_threads": THREADS}}
         self.detector = TextDetection(model_name="PP-OCRv6_small_det", **engine)
         self.recognizer = TextRecognition(model_name="PP-OCRv6_small_rec", **engine)
         self.checker = MeikiOCR()
