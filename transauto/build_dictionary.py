@@ -3,11 +3,12 @@ import json
 import sqlite3
 import urllib.request
 import zipfile
-from pathlib import Path
+
+from .paths import DATA
 
 RELEASE = "3.6.2%2B20261221203755"
 URL = f"https://github.com/scriptin/jmdict-simplified/releases/download/{RELEASE}/jmdict-eng-{RELEASE}.json.zip"
-DATABASE = Path(__file__).parent.parent / "data" / "jmdict.db"
+DATABASE = DATA / "jmdict.db"
 
 
 def build():

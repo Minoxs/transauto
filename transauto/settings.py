@@ -1,7 +1,8 @@
 import json
-from pathlib import Path
 
-SETTINGS = Path(__file__).parent.parent / "data" / "settings.json"
+from .paths import DATA
+
+SETTINGS = DATA / "settings.json"
 
 
 def load():

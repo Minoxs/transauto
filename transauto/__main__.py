@@ -1,6 +1,5 @@
 import logging
 import sys
-from pathlib import Path
 
 from PySide6.QtGui import QActionGroup, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
@@ -8,10 +7,11 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from . import settings
 from .build_dictionary import DATABASE, build
 from .overlay import Overlay
+from .paths import DATA, FROZEN, PACKAGE
 from .translator import DEFAULT_MODEL, MODELS, Translator
 from .watcher import Watcher
 
-ICON = Path(__file__).parent / "icon.ico"
+ICON = PACKAGE / "icon.ico"
 
 
 def add_choices(menu, choices, current, choose):
@@ -32,6 +32,10 @@ def monitor_choices(screens):
 
 
 def main():
+    if FROZEN:
+        # A windowed executable has no console, so libraries that print would crash
+        DATA.mkdir(exist_ok=True)
+        sys.stdout = sys.stderr = open(DATA / "transauto.log", "w", encoding="utf-8", buffering=1)
     logging.basicConfig(level=logging.WARNING)
     if not DATABASE.exists():
         build()

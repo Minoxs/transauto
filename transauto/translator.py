@@ -4,14 +4,13 @@ import socket
 import subprocess
 import time
 import urllib.request
-from pathlib import Path
 from threading import Condition
 
 from PySide6.QtCore import QThread, Signal
 
 from .job import tie_to_this_process
+from .paths import DATA
 
-DATA = Path(__file__).parent.parent / "data"
 SERVER = DATA / "llama" / "llama-server.exe"
 MODELS = DATA / "models"
 DEFAULT_MODEL = "LFM2.gguf"
