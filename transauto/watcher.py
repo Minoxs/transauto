@@ -13,7 +13,7 @@ from rapidfuzz.distance import Levenshtein
 from .ocr import Block, Box, Ocr
 from .words import Analyzer, Word
 
-INTERVAL = 0.2
+INTERVAL = 0.5
 # Monitors take turns, so a busy one in the background would delay the one in use
 BACKGROUND_INTERVAL = 3.0
 MONITOR_DEFAULTTONULL = 0
