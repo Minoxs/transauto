@@ -25,6 +25,7 @@ $options = @(
     '--specpath', $work, '--workpath', "$work\work", '--distpath', "$work\dist"
     '--collect-data', 'paddlex', '--collect-data', 'paddleocr', '--collect-data', 'meikiocr'
     '--collect-all', 'sudachipy', '--collect-data', 'sudachidict_core'
+    '--collect-binaries', 'ctranslate2'
     '--exclude-module', 'tkinter'
 )
 # PaddleOCR refuses to start unless it finds the records of everything it depends on

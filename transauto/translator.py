@@ -1,45 +1,26 @@
-import json
 import logging
-import socket
-import subprocess
-import time
-import urllib.request
 from threading import Condition
 
 from PySide6.QtCore import QThread, Signal
 
 from .cache import Cache
-from .job import tie_to_this_process
+from .engines import is_model, open_engine
 from .paths import DATA
 
-SERVER = DATA / "llama" / "llama-server.exe"
 MODELS = DATA / "models"
-DEFAULT_MODEL = "LFM2.gguf"
-NAMES = {DEFAULT_MODEL: "Faster", "Hy-MT2-1.8B-Q4_K_M.gguf": "More accurate"}
-THREADS = 4
-START_TIMEOUT = 120
-PROMPT = (
-    "Translate the following text into English. "
-    "Note that you should only output the translated result without any additional explanation:\n\n"
-)
-
-
-def free_port():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
 
 
 def model_choices():
-    files = {path.name: path.stem for path in sorted(MODELS.glob("*.gguf"))}
-    known = {file: name for file, name in NAMES.items() if file in files}
-    return {None: "Off", **known, **{file: name for file, name in files.items() if file not in known}}
+    if not MODELS.exists():
+        return {}
+    return {path.name: path.name.removesuffix(".gguf") for path in sorted(MODELS.iterdir()) if is_model(path)}
 
 
-def conversation(model, text):
-    if model.lower().startswith("lfm2"):
-        return [{"role": "system", "content": "Translate to English."}, {"role": "user", "content": text}]
-    return [{"role": "user", "content": PROMPT + text}]
+def identity(model):
+    path = MODELS / model
+    weights = path / "model.bin" if path.is_dir() else path
+    # A file replaced under the same name must not answer with the old one's translations
+    return f"{model} {weights.stat().st_size}" if weights.exists() else model
 
 
 class Translator(QThread):
@@ -47,24 +28,24 @@ class Translator(QThread):
 
     def __init__(self, model):
         super().__init__()
-        self.model = model
         self.cache = Cache(DATA / "translations.db")
         self.wanted = []
         self.stopping = False
         self.condition = Condition()
+        self.use(model)
 
     def get(self, text):
-        return self.model and self.cache.get(self.model, text) or ""
+        return self.model and self.cache.get(self.identity, text) or ""
 
     def use(self, model):
         with self.condition:
             self.model = model
+            self.identity = model and identity(model)
             self.wanted = []
             self.condition.notify()
 
     def request(self, source, texts):
-        model = self.model
-        missing = [text for text in texts if model and self.cache.get(model, text) is None]
+        missing = [text for text in texts if self.model and self.cache.get(self.identity, text) is None]
         with self.condition:
             # Text that has left a monitor is no longer worth translating
             kept = [item for item in self.wanted if item[0] != source]
@@ -85,70 +66,31 @@ class Translator(QThread):
                 self.condition.wait_for(lambda: self.stopping or self.model != model)
 
     def _run_model(self, model):
-        missing = [path for path in (SERVER, MODELS / model) if not path.exists()]
-        if missing:
-            logging.warning("Translation is off, missing %s", " and ".join(map(str, missing)))
-            return
-        port = free_port()
-        command = [SERVER, "-m", MODELS / model, "--host", "127.0.0.1", "--port", str(port)]
-        command += ["-t", str(THREADS), "-c", "2048", "-np", "1", "-ngl", "0", "--jinja", "--load-mode", "none"]
-        process = subprocess.Popen(
-            command,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS,
-        )
-        self.job = tie_to_this_process(process)
-        self.address = f"http://127.0.0.1:{port}"
+        def cancelled():
+            return self.stopping or self.model != model
+
         try:
-            if self._wait_until_loaded(process, model):
-                self._serve(model)
+            engine = open_engine(MODELS / model, cancelled)
+        except Exception:
+            logging.exception("Translation is off, %s did not load", model)
+            return
+        try:
+            self._serve(engine, identity(model), cancelled)
         finally:
-            process.kill()
+            engine.close()
 
-    def _wait_until_loaded(self, process, model):
-        deadline = time.monotonic() + START_TIMEOUT
-        while time.monotonic() < deadline:
-            if self.stopping or self.model != model:
-                return False
-            if process.poll() is not None:
-                break
-            try:
-                urllib.request.urlopen(f"{self.address}/health", timeout=1).close()
-                return True
-            except OSError:
-                time.sleep(0.3)
-        logging.error("The translator did not start")
-        return False
-
-    def _serve(self, model):
+    def _serve(self, engine, model, cancelled):
         while True:
             with self.condition:
-                self.condition.wait_for(lambda: self.wanted or self.stopping or self.model != model)
-                if self.stopping or self.model != model:
+                self.condition.wait_for(lambda: self.wanted or cancelled())
+                if cancelled():
                     return
                 _, text = self.wanted.pop(0)
             if self.cache.get(model, text) is not None:
                 continue
             try:
-                self.cache.put(model, text, self._translate(model, text))
+                self.cache.put(model, text, engine.translate(text))
             except Exception:
                 logging.exception("Translation failed")
                 continue
             self.translated.emit()
-
-    def _translate(self, model, text):
-        body = {
-            "messages": conversation(model, text),
-            "temperature": 0,
-            "max_tokens": 160,
-        }
-        request = urllib.request.Request(
-            f"{self.address}/v1/chat/completions",
-            json.dumps(body).encode(),
-            {"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(request, timeout=60) as response:
-            answer = json.load(response)["choices"][0]["message"]["content"]
-        # The model was trained on subtitles and marks speakers with dashes
-        return " ".join(answer.removeprefix("- ").replace(" - ", " ").split())
