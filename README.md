@@ -2,7 +2,7 @@
 
 Reads the Japanese on your screen and puts the kana, romaji and an English translation right next to it.
 
-I'm relearning kana and wanted to play games in Japanese without alt-tabbing to a dictionary every line. It watches the screen, not the game, so it should work on anything that shows text: games, browsers, videos. OCR, dictionary and translation all run on your machine, nothing on your screen gets sent anywhere.
+I'm relearning kana and wanted to play games in Japanese without alt-tabbing to a dictionary every line. It watches the screen, not the game, so it should work on anything that shows text: games, browsers, videos. OCR, dictionary and translation all run on your machine, and nothing on your screen gets sent anywhere unless you pick Claude to translate.
 
 **Windows only**, and it needs Windows 10 2004 or newer.
 
@@ -21,10 +21,13 @@ The OCR models and the dictionary download themselves on the first run.
 
 ## Translation
 
-Bring your own model. Without one you still get the kana, romaji and definitions. Put it in `data\models`, and it shows up in the tray under whatever you named it. Two types work:
+Bring your own model. Without one you still get the kana, romaji and definitions. Put it in `data\models`, and it shows up in the tray under whatever you named it. Three types work:
 
 - **LLMs**, as a `.gguf` file. These also need [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) unpacked into `data\llama`, the Windows CPU build.
 - **Plain translation models**, as a [CTranslate2](https://github.com/OpenNMT/CTranslate2) folder with its SentencePiece tokenizers inside. Japanese to English only.
+- **Claude**, through [Claude Code](https://code.claude.com/docs). Nothing to put in `data`, it's in the tray if you have the native Windows install.
+
+**Claude uses your Claude subscription.** Every new line of text counts against your usage limits, the same ones Claude Code uses. It also means **every bit of Japanese on the monitors you're watching gets sent to Anthropic**, not just the game's.
 
 ```
 data
@@ -39,7 +42,11 @@ data
         └── target.spm
 ```
 
-It all runs on the CPU while you play, so go small. The LLMs I use are under 2B parameters. Plain models are a lot faster and lighter, but how good they are varies wildly.
+You can also pick a fallback, any of the above, for when the main one fails: no internet, out of usage, broken model. The main one gets another try a minute later.
+
+Claude and most LLMs take context, under Context in the tray. Tell it what you're playing, who is talking or how a name is read, and it translates with that in mind.
+
+Local models run on the CPU while you play, so go small. The LLMs I use are under 2B parameters. Plain models are a lot faster and lighter, but how good they are varies wildly.
 
 ## Usage
 
@@ -58,7 +65,7 @@ Labels show up a second or two after the text does. The overlay is click-through
 | Green  | English translation.                                             |
 | Orange | The two OCR engines read it differently, so it's probably wrong. |
 
-Everything else is in the tray icon: hide the overlay, pick a single monitor, change the translation, quit.
+Everything else is in the tray icon: hide the overlay, pick a single monitor, change the translation, its fallback or its context, quit.
 
 **The overlay doesn't show up in screenshots or recordings.** It hides itself from screen capture, otherwise it would end up reading its own labels.
 
