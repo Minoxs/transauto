@@ -56,10 +56,18 @@ def same_place(box, other):
     return box.shared(other) > smallest * 0.6
 
 
-def same_text(text, other):
-    if len(text) != len(other):
+def same_lines(block, other):
+    if len(block.lines) != len(other.lines):
         return False
-    return Levenshtein.normalized_similarity(text, other) >= 0.8
+    pairs = zip(block.lines, other.lines)
+    return all(abs(line.box.width - match.box.width) < line.box.height * 0.5 for line, match in pairs)
+
+
+def same_text(block, other):
+    # Text still being typed out is similar too, but its lines get wider
+    if len(block.text) != len(other.text) and not same_lines(block, other):
+        return False
+    return Levenshtein.normalized_similarity(block.text, other.text) >= 0.8
 
 
 class Monitor:
@@ -92,16 +100,26 @@ class Monitor:
 
         # OCR can miss a text for one read even though it never left the screen
         for entry in self.entries:
-            covered = any(same_place(entry.block.box, block.box) for block in blocks)
-            if not covered and self.unchanged(entry.block.box, image):
+            covering = [block for block in blocks if same_place(entry.block.box, block.box)]
+            if self._awaits(entry, covering, pending):
+                entries.append(entry)
+                continue
+            if not covering and self.unchanged(entry.block.box, image):
                 entries.append(entry)
         self.entries = entries
         self.pending = pending
         self.frame = image
 
     @staticmethod
+    def _awaits(entry, covering, pending):
+        """Whether a similar text is about to replace the entry, but has only been read once"""
+        if not all(block in pending for block in covering):
+            return False
+        return any(Levenshtein.normalized_similarity(entry.block.text, block.text) >= 0.5 for block in covering)
+
+    @staticmethod
     def _matches(block, other):
-        return same_place(block.box, other.box) and same_text(block.text, other.text)
+        return same_place(block.box, other.box) and same_text(block, other)
 
 
 class Watcher(QThread):
